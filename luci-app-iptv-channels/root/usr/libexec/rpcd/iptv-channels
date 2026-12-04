@@ -25,7 +25,17 @@ json_esc() {
 
 is_running() {
 	[ -f "$PIDF" ] || return 1
-	kill -0 "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null
+	local pid
+	pid="$(cat "$PIDF" 2>/dev/null)"
+	[ -n "$pid" ] || return 1
+	kill -0 "$pid" 2>/dev/null || return 1
+	# PID 可能被内核回收复用: 校验该进程确实是本插件的更新进程,
+	# 否则清理陈旧 PIDF 并视为未运行 (避免"正在运行"假死卡住手动更新)
+	grep -aq "iptv_channels.py" "/proc/$pid/cmdline" 2>/dev/null || {
+		rm -f "$PIDF"
+		return 1
+	}
+	return 0
 }
 
 prepare_dirs() {
@@ -59,6 +69,7 @@ case "$METHOD" in
 			echo '{ "success": false, "msg": "更新任务正在运行中，请稍候" }'
 		else
 			prepare_dirs
+			logger -t iptv-channels "全量更新: LuCI 手动触发"
 			( python3 "$SCRIPT" >/tmp/iptv-channels.out 2>&1 & echo $! > "$PIDF" )
 			echo '{ "success": true, "msg": "更新任务已启动" }'
 		fi

@@ -1661,9 +1661,27 @@ def sync_epg():
 # ---------------------------------------------------------------------------
 # 主流程
 # ---------------------------------------------------------------------------
+def _trigger_source() -> str:
+    """推断本次运行的触发来源 (通过父进程 cmdline, 供日志区分)"""
+    try:
+        ppid = os.getppid()
+        with open("/proc/%d/cmdline" % ppid, "rb") as f:
+            cmd = f.read().decode("utf-8", "replace").replace("\0", " ").strip()
+        if "crond" in cmd:
+            return "定时任务 (crontab)"
+        if "rpcd" in cmd:
+            return "LuCI 手动触发 (rpcd)"
+        if cmd:
+            return "命令行: %s" % cmd[:80]
+        return "父进程 pid %d" % ppid
+    except Exception:
+        return "未知"
+
+
 if __name__ == "__main__":
     # --fix-routes: 仅执行 EPG 网段路由自检 (供 hotplug 钩子/调试调用, 秒级返回)
     if "--fix-routes" in sys.argv:
+        logger.info("路由自检 (接口热插拔触发, 仅补路由, 非全量更新)")
         try:
             ensure_iptv_routes()
         except Exception as e:
@@ -1686,6 +1704,7 @@ if __name__ == "__main__":
         print(json.dumps(result, ensure_ascii=False))
         raise SystemExit(0 if result.get("success") and result.get("found") else 1)
 
+    logger.info("==== 全量更新开始 (触发来源: %s) ====" % _trigger_source())
     try:
         if mode == "auto":
             try:
